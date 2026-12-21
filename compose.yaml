@@ -3,7 +3,7 @@ services:
     build: .
     container_name: website-avialable-bot
     restart: unless-stopped
-    env_file: 
-      - .env
+    env_file:
+      - /etc/website-availability-check-bot/.env
     environment:
-      - TZ=Europe/Moscow  
+      - TZ=Europe/Moscow
