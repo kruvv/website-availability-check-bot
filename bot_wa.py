@@ -1,10 +1,11 @@
-# WebsiteAvailableBot
 import logging
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes, MessageHandler, filters
 from dotenv import load_dotenv
-import requests
 import os
+from services.site_checker import SiteChecker
+
+# WebsiteAvailableBot
 
 load_dotenv()
 
@@ -16,10 +17,8 @@ logging.basicConfig(
     level=logging.INFO
 )
 
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("Привет! Отправьте /check и ссылку на сайт.")
-
 
 async def check_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Получаем сообщение от пользователя
@@ -30,19 +29,11 @@ async def check_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     site_url = text[1]
-
-    try:
-        response = requests.get(site_url, timeout=5)
-
-        if response.status_code == 200:
-            message = f"Сайт {site_url} доступен."
-        else:
-            message = f"Проблема с доступностью сайта {
-                site_url}. Статус-код: {response.status_code}"
-
-    except Exception as e:
-        message = f"Ошибка при проверке сайта {site_url}: {str(e)}"
-
+    
+    # Использование сервиса проверки сайта
+    checker = SiteChecker()
+    is_available, message = await checker.check_url(site_url)
+    
     await update.message.reply_text(message)
 
 

@@ -1,0 +1,9 @@
+services:
+  bot:
+    build: .
+    container_name: website-avialable-bot
+    restart: unless-stopped
+    env_file: 
+      - .env
+    environment:
+      - TZ=Europe/Moscow  
