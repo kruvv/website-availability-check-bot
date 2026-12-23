@@ -1,6 +1,5 @@
 import aiohttp
 import logging
-from typing import Tuple
 
 logging.basicConfig(level=logging.INFO)
 
@@ -9,7 +8,7 @@ class SiteChecker:
     Service class responsible for checking website availability asynchronously.
     """
 
-    async def check_url(self, site_url: str) -> Tuple[bool, str]:
+    async def check_url(self, url: str, timeout: int = 10) -> tuple[bool, str]:
         """
         Performs an HTTP GET request to the given URL.
 
@@ -17,30 +16,21 @@ class SiteChecker:
             Tuple[bool, str]: (is_available, message)
         """
         try:
-            # Устанавливаем таймаут для асинхронного запроса
-            timeout = aiohttp.ClientTimeout(total=5)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get(site_url) as response:
-                    status_code = response.status
-                    if status_code == 200:
-                        message = f"Сайт {site_url} доступен."
-                        logging.info(f"SUCCESS: {site_url} returned status 200.")
-                        return True, message
-                    else:
-                        message = f"Проблема с доступностью сайта {site_url}. Статус-код: {status_code}"
-                        logging.warning(f"FAIL: {site_url} returned status {status_code}.")
-                        return False, message
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+                    if resp.status < 400:
+                        return True, f"✅ {url} доступен ({resp.status})"
+                    return False, f"⚠️ {url} ответил ({resp.status})"
 
         except aiohttp.ClientError as e:
             error_type = type(e).__name__
-            message = f"Ошибка при проверке сайта {site_url} (HTTP Client Error): {error_type}: {str(e)}"
-            logging.error(f"ERROR: {site_url} failed with {error_type}: {e}")
+            message = f"Ошибка при проверке сайта {url} (HTTP Client Error): {error_type}: {str(e)}"
+            logging.error(f"ERROR: {url} failed with {error_type}: {e}")
             return False, message
         except Exception as e:
             # Перехват других непредвиденных ошибок
-            message = f"Неизвестная ошибка при проверке сайта {site_url}: {str(e)}"
-            logging.error(f"CRITICAL ERROR: {site_url} failed with unknown error: {str(e)}")
-            return False, message
+            logging.error(f"CRITICAL ERROR: {url} failed with unknown error: {str(e)}")
+            return False, f"❌ {url} недоступен: {e}"
 
 # Пример использования (для локального тестирования)
 # async def main():

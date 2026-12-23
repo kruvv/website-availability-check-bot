@@ -7,3 +7,15 @@ services:
       - /etc/website-availability-check-bot/.env
     environment:
       - TZ=Europe/Moscow
+      - SITES_FILE=/etc/website-availability-check-bot/data/sites.json
+    volumes:
+      - ./data:/etc/website-availability-check-bot/data
+
+    # Для локальной разработки раскоментировать
+    # env_file:
+    #   - .env 
+    # environment:
+    #   - TZ=Europe/Moscow
+    #   - SITES_FILE=/data/sites.json
+    # volumes:
+    #   - ./data:/data
