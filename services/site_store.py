@@ -7,7 +7,7 @@ import os
 SITES_FILE = os.getenv("SITES_FILE", "sites.json")
 
 # Сколько неудач подряд считаем "сайт сломан".
-MAX_FAILS = 2
+MAX_FAILS = 3
 
 # Таймаут проверки по умолчанию (секунды).
 DEFAULT_TIMEOUT = 15

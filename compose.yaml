@@ -10,12 +10,22 @@ services:
       - SITES_FILE=/etc/website-availability-check-bot/data/sites.json
     volumes:
       - ./data:/etc/website-availability-check-bot/data
+    logging:
+        driver: "json-file"
+        options:
+            max-size: "10m"   # Максимальный размер одного файла логов (10 МБ)
+            max-file: "3"     # Сколько файлов хранить (итого максимум 30 МБ)
 
     # Для локальной разработки раскоментировать
     # env_file:
-    #   - .env 
+    #   - .env
     # environment:
-    #   - TZ=Europe/Moscow
+    #   # - TZ=Europe/Moscow
     #   - SITES_FILE=/data/sites.json
     # volumes:
     #   - ./data:/data
+    # logging:
+    #     driver: "json-file"
+    #     options:
+    #         max-size: "10m"   # Максимальный размер одного файла логов (10 МБ)
+    #         max-file: "3"     # Сколько файлов хранить (итого максимум 30 МБ)

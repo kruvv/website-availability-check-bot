@@ -7,6 +7,7 @@ import os
 from dotenv import load_dotenv
 from telegram import Update, BotCommand
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+from telegram.error import TimedOut, NetworkError
 
 from services.site_checker import SiteChecker
 from services.site_store import MAX_FAILS, SiteStore
@@ -19,6 +20,11 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     level=logging.INFO
 )
+
+# Отключаем спам INFO-сообщений о каждом HTTP-запросе (включая getUpdates и sendMessage)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+logger = logging.getLogger(__name__)
 
 # Интервал проверки активных сайтов — 15 минут (в секундах).
 ONE_MINUTE = 60
@@ -44,6 +50,41 @@ checker = SiteChecker()
 # не содержит chat_id (хотя мы его передаём — это подстраховка).
 monitor_chat_id = None
 
+# ----------------------------------------------------------------------
+# Повторная отправка сообщений с защитой цикла проверки от прерывания
+# при сетевом сбое
+# ----------------------------------------------------------------------
+async def send_message_with_retry(
+    bot,
+    chat_id: int | str,
+    text: str,
+    retries: int = 3,
+    delay: float = 2.0,
+    **kwargs,
+) -> bool:
+    """
+    Отправляет сообщение с повторными попытками при сетевых таймаутах.
+    Возвращает True при успехе и False, если все попытки исчерпаны.
+    """
+    for attempt in range(1, retries + 1):
+        try:
+            await bot.send_message(chat_id=chat_id, text=text, **kwargs)
+            return True
+        except (TimedOut, NetworkError) as e:
+            if attempt == retries:
+                logger.error(
+                    f"Не удалось отправить уведомление в чат {chat_id} "
+                    f"после {retries} попыток: {e}"
+                )
+                return False
+
+            wait_time = delay * attempt
+            logger.warning(
+                f"Таймаут Telegram API (попытка {attempt}/{retries}). "
+                f"Повтор через {wait_time} сек..."
+            )
+            await asyncio.sleep(wait_time)
+    return False        
 
 # ----------------------------------------------------------------------
 # Команды
@@ -168,7 +209,7 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
     """
     Основной job: выполняется каждые 15 минут.
     Проверяет все активные сайты ПАРАЛЛЕЛЬНО (asyncio.gather),
-    обновляет счётчики неудач и при 10 неудачах переносит сайт в broken.
+    обновляет счётчики неудач и при 2 неудачах переносит сайт в broken.
     """
     global monitor_chat_id
     # chat_id берём из job'а; если вдруг нет — из глобальной переменной.
@@ -178,9 +219,11 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
 
     sites = store.list_active()
     if not sites:
+        logger.info("Проверка сайтов: активных сайтов в списке нет.")
         return  # нет активных сайтов — тихо выходим
 
     timeout = store.get_timeout()
+    logger.info(f"Начинаю проверку {len(sites)} активных сайтов...")
 
     # Параллельная проверка: один "висящий" сайт не тормозит остальные.
     results = await asyncio.gather(*(_check_one(u, timeout) for u in sites))
@@ -189,12 +232,18 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
         if is_available:
             # Успех — сбрасываем счётчик неудач (если он был > 0).
             store.record_success(url)
+            logger.info(f"[OK] {url} — доступен ({message})")
         else:
             # Неудача — увеличиваем счётчик; при достижении MAX_FAILS
             # сайт автоматически переносится в broken внутри store.
             fails = store.record_failure(url)
+            logger.warning(f"[FAIL {fails}/{MAX_FAILS}] {url} — ошибка: {message}")
             if fails >= MAX_FAILS:
-                await context.bot.send_message(
+                logger.error(
+                    f"[BROKEN] {url} — достиг лимита ошибок ({MAX_FAILS}), переношу в сломанные."
+                )
+                await send_message_with_retry(
+                    bot=context.bot,
                     chat_id=chat_id,
                     text=f"❌ {url} не отвечает {MAX_FAILS} раз подряд. "
                          f"Сайт перемещён в сломанные и исключён из проверки."
@@ -203,7 +252,7 @@ async def monitor_job(context: ContextTypes.DEFAULT_TYPE):
 
 async def revive_job(context: ContextTypes.DEFAULT_TYPE):
     """
-    Ежедневный job (03:00): возвращает все broken-сайты в активные
+    Ежедневный job в установленное время: возвращает все broken-сайты в активные
     со сбросом счётчика, чтобы они снова проверялись.
     """
     global monitor_chat_id
@@ -211,11 +260,21 @@ async def revive_job(context: ContextTypes.DEFAULT_TYPE):
 
     revived = store.revive_broken()
     if not revived:
+        logger.info(f"Ежедневное оживление в {REVIVE_TIME:%H:%M}:" " список broken-сайтов пуст.")
         return  # нечего оживлять — не шумим в чат
 
-    text = "🔄 Ежедневное оживление: возвращены в проверку:\n" + "\n".join(revived)
+    logger.info(
+        f"Ежедневное оживление в {REVIVE_TIME:%H:%M}: возвращены в проверку ({len(revived)} шт.): {', '.join(revived)}"
+    )
+
+    text = f"🔄 Ежедневное оживление в {REVIVE_TIME:%H:%M}:" " возвращены в проверку:\n" + "\n".join(revived)
     if chat_id is not None:
-        await context.bot.send_message(chat_id=chat_id, text=text)
+        await send_message_with_retry(
+            bot=context.bot,
+            chat_id=chat_id,
+            text=text,
+        )
+
 
 
 # ----------------------------------------------------------------------
